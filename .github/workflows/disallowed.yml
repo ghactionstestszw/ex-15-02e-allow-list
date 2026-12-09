@@ -1,0 +1,11 @@
+name: Disallowed
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  blocked:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: mikefarah/yq@v4
+        with:
+          cmd: yq --version
