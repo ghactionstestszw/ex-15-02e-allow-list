@@ -14,3 +14,4 @@ jobs:
       - run: echo "$TAGS"
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
+      - uses: docker/setup-qemu-action@v4
