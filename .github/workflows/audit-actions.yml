@@ -1,0 +1,52 @@
+name: Audit used actions
+
+on:
+  pull_request:
+    paths: ['.github/workflows/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Inventory of uses
+        id: scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(.github/workflows/*.yml .github/workflows/*.yaml)
+          lock=.github/workflows/actions.lock
+          unpinned=0
+          {
+            echo "## Actions used in this repository"
+            echo
+            echo "| Action | Pinned? | Location |"
+            echo "|--------|---------|----------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS=: read -r file line rest; do
+            ref=$(sed -E 's/^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*//; s/[[:space:]]+#.*$//; s/["'\'']//g; s/[[:space:]]+$//' <<<"$rest")
+            case "$ref" in ./*|docker://*) continue ;; esac
+            if [[ "$ref" =~ @[0-9a-f]{40}$ ]]; then
+              pinned="yes (SHA)"
+            elif [[ -f "$lock" && "$ref" != */.github/workflows/* ]] && grep -qF -- "$file" "$lock"; then
+              pinned="yes (lockfile)"
+            else
+              pinned="no"
+              unpinned=$((unpinned + 1))
+              echo "::warning file=$file,line=$line::Not pinned to a commit SHA and not locked: $ref"
+            fi
+            echo "| \`$ref\` | $pinned | \`$file:$line\` |" >> "$GITHUB_STEP_SUMMARY"
+          done < <(grep -HnE '^[[:space:]]*(-[[:space:]]+)?uses:' "${files[@]}")
+          echo "unpinned=$unpinned" >> "$GITHUB_OUTPUT"
+
+      - name: Fail on unpinned actions
+        if: fromJSON(steps.scan.outputs.unpinned) > 0
+        run: |
+          echo "::error::${{ steps.scan.outputs.unpinned }} reference(s) neither SHA-pinned nor locked"
+          exit 1
